@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root{--bg:#000;--card:#1c1c1e;--line:#2c2c2e;--text:#fff;--muted:#8e8e93;--blue:#1a6ef5;--blue-hi:#3b82f6}
+  body{font:14px system-ui,-apple-system,sans-serif;width:320px;margin:0;padding:16px;color:var(--text);background:var(--bg)}
+  h1{font-size:16px;font-weight:700;margin:0 0 6px;display:flex;align-items:center;gap:8px;letter-spacing:-.01em}
+  h1 img{width:20px;height:20px;border-radius:5px}
+  .muted{color:var(--muted);font-size:12px;line-height:1.45}
+  input{width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:12px;font:inherit;margin:6px 0;background:var(--card);color:var(--text)}
+  input::placeholder{color:var(--muted)}
+  input:focus{outline:none;border-color:var(--blue)}
+  button{width:100%;padding:11px;border:0;border-radius:999px;background:var(--blue);color:#fff;font:600 14px system-ui;cursor:pointer;margin-top:8px}
+  button:hover{background:var(--blue-hi)}
+  button.sec{background:var(--card);color:var(--text)}
+  button.sec:hover{background:var(--line)}
+  button:disabled{opacity:.5;cursor:default}
+  [hidden]{display:none!important}
+  #status{font-size:12px;margin-top:10px;white-space:pre-wrap;min-height:16px;color:var(--muted)}
+  details{margin-top:10px} summary{cursor:pointer;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+  <h1><img src="icons/icon-48.png" alt="">TextWise Logger</h1>
+  <div class="muted">Open a chat on instagram.com, then click Capture. It reads the chat while scrolling up from the newest message. You can close this popup; it keeps going and saves on its own.</div>
+
+  <details id="setup">
+    <summary>Settings (key &amp; site)</summary>
+    <label class="muted">Site address</label>
+    <input id="site" placeholder="https://dmcoach.onrender.com" value="https://dmcoach.onrender.com">
+    <label class="muted">Extension key (from your account page)</label>
+    <input id="key" placeholder="dmc_…" type="password">
+    <button class="sec" id="save">Save settings</button>
+    <button class="sec" id="test">Test connection</button>
+  </details>
+
+  <button id="capture">Capture this conversation</button>
+  <button class="sec" id="stop" hidden>Stop &amp; save what's read so far</button>
+  <div id="status"></div>
+
+<script src="popup.js"></script>
+</body>
+</html>
