@@ -61,10 +61,11 @@ $("capture").onclick = async () => {
   if (!tab) { $("status").textContent = "Open a chat on instagram.com first (instagram.com/direct/…)."; return; }
   try {
     let res;
-    try { res = await chrome.tabs.sendMessage(tab.id, { type: "capture" }); }
+    const req = { type: "capture", full: $("full").checked };
+    try { res = await chrome.tabs.sendMessage(tab.id, req); }
     catch {  // the page loaded before the extension: inject and retry
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
-      res = await chrome.tabs.sendMessage(tab.id, { type: "capture" });
+      res = await chrome.tabs.sendMessage(tab.id, req);
     }
     if (!res || !res.ok) throw new Error((res && res.error) || "Couldn't start.");
   } catch (e) {

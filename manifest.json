@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TextWise Logger",
-  "version": "1.4.0",
+  "version": "1.6.1",
   "description": "Logs the Instagram DM conversation you're viewing into your TextWise account.",
   "permissions": [
     "activeTab",
@@ -30,13 +30,19 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.instagram.com/direct/*"
+        "https://www.instagram.com/*"
       ],
       "js": [
         "content.js"
       ]
     }
   ],
+  "commands": {
+    "capture-chat": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Capture the open Instagram chat"
+    }
+  },
   "background": {
     "service_worker": "background.js"
   }

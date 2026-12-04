@@ -23,7 +23,7 @@
 </head>
 <body>
   <h1><img src="icons/icon-48.png" alt="">TextWise Logger</h1>
-  <div class="muted">Open a chat on instagram.com, then click Capture. It reads the chat while scrolling up from the newest message. You can close this popup; it keeps going and saves on its own.</div>
+  <div class="muted">Open a chat on instagram.com, then click Capture (or the Capture button on the page, or Alt+Shift+C). The first capture reads the whole chat; after that it only reads what's new. You can close this popup; it keeps going and saves on its own.</div>
 
   <details id="setup">
     <summary>Settings (key &amp; site)</summary>
@@ -36,6 +36,9 @@
   </details>
 
   <button id="capture">Capture this conversation</button>
+  <label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:8px;cursor:pointer">
+    <input type="checkbox" id="full" style="width:auto;margin:0"> Re-read the whole chat (slower)
+  </label>
   <button class="sec" id="stop" hidden>Stop &amp; save what's read so far</button>
   <div id="status"></div>
 
