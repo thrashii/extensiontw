@@ -56,51 +56,68 @@
 
   const sig = (m) => (m.sep ? "S" : m.from_me ? "1" : "0") + "|" + m.text;
 
-  // We record while scrolling UP, so each new screenful is OLDER than what we already have.
-  // Each half-screen step overlaps the previous view; find that overlap (the end of the new batch
-  // matching the start of what we've captured) and put only the genuinely older part in front.
-  // This also copes with Instagram unloading messages you've scrolled past.
+  // Reply previews can appear or disappear when Instagram rerenders a row.
+  // Match the message body when stitching windows, even if its quote changed.
+  const overlapKey = (m) => m.sep ? `S|${m.sep}` :
+    sig({ ...m, text: m.text.replace(/^\[Replying to: "[\s\S]*?"\] /, "") });
+
   function mergeOlder(captured, batch) {
     if (!batch.length) return 0;
     if (!captured.length) { captured.push(...batch); return batch.length; }
-    const old = captured.map(sig), incoming = batch.map(sig);
-    // Instagram can keep rendered rows on either side of the viewport. A batch
-    // can be contained in the current capture, or extend past its newest end.
-    let start = incoming.length, overlap = 0;
-    for (let offset = 0; offset < incoming.length; offset++) {
-      const count = Math.min(old.length, incoming.length - offset);
-      if (count > overlap && old.slice(0, count).every((key, j) => key === incoming[offset + j])) {
+
+    const knownNodes = new Map(captured.flatMap((row, i) => row.node ? [[row.node, i]] : []));
+    const fresh = batch.map(overlapKey);
+    const old = captured.map(overlapKey);
+    const anchor = batch.findIndex((row, i) => old[knownNodes.get(row.node)] === fresh[i]);
+    if (anchor >= 0) {
+      // Prepend only rows above the first captured DOM node. A shared node
+      // later in the sequence means this render is already inside our window.
+      if (knownNodes.get(batch[anchor].node) !== 0) return 0;
+      captured.unshift(...batch.slice(0, anchor));
+      return anchor;
+    }
+
+    // Instagram can replace its DOM nodes. Find the longest exact run ending
+    // at either window's boundary before accepting any older messages.
+    let start = 0, overlap = 0;
+    for (let offset = 0; offset < fresh.length; offset++) {
+      const count = Math.min(old.length, fresh.length - offset);
+      if (count <= overlap) continue;
+      if (old.slice(0, count).every((key, j) => key === fresh[offset + j])) {
         start = offset;
         overlap = count;
       }
     }
-    if (!overlap && old.some((_, i) => incoming.every((key, j) => key === old[i + j]))) return 0;
-    const older = batch.slice(0, start);
-    if (overlap === old.length) captured.push(...batch.slice(start + overlap));
-    captured.unshift(...older);
-    return older.length;
+    if (overlap) {
+      captured.unshift(...batch.slice(0, start));
+      return start;
+    }
+    if (old.some((_, i) => fresh.every((key, j) => key === old[i + j]))) return 0;
+
+    // A disjoint render could be the same messages under different markup.
+    // Abort the upload rather than append a whole window with guessed IDs.
+    throw new Error("Instagram changed the chat while it was being read. Nothing from this capture was uploaded. Refresh Instagram and try again.");
   }
 
   // One pass: jump to the newest message, then scroll up half a screen at a time, recording each
   // screenful as it goes. Stops when it can't scroll further and nothing new is loading.
-  // `tail` = signatures of the newest messages saved last time. Once the capture has scrolled up
-  // past them AND past a date marker above them (so the message ids come out the same as last
-  // time), everything older is already in TextWise and we can stop.
-  function reachedSaved(captured, tail) {
-    if (!tail || !tail.length) return false;
-    let seenSep = false;
-    for (let i = 0; i < captured.length; i++) {
-      if (captured[i].sep) { seenSep = true; continue; }
-      if (!seenSep) continue;
-      let j = i, k = 0;
-      while (j < captured.length && k < tail.length) {
-        if (captured[j].sep) { j++; continue; }
-        if (sig(captured[j]) !== tail[k]) break;
-        j++; k++;
+  // The saved tail identifies the last uploaded message. Use the newest
+  // matching run in the captured history and send only the records after it.
+  function savedTailEnd(captured, tail) {
+    if (!tail?.length) return -1;
+    const messages = captured.flatMap((row, i) => row.sep ? [] : [{ key: sig(row), i }]);
+    for (let i = messages.length - tail.length; i >= 0; i--) {
+      if (tail.every((key, j) => key === messages[i + j].key)) {
+        return messages[i + tail.length - 1].i;
       }
-      if (k === tail.length) return true;
     }
-    return false;
+    return -1;
+  }
+
+  function reachedSaved(captured, tail) {
+    // Wait until we can date any new messages from a separator when possible.
+    const end = savedTailEnd(captured, tail);
+    return end >= 0 && captured.slice(0, end + 1).some(row => row.sep);
   }
 
   async function captureAll(onProgress, shouldStop = () => false, tail = null) {
@@ -233,7 +250,7 @@
       const r = v.getBoundingClientRect();
       owned.push(v);
       if (!shown(r)) continue;
-      rows.push({ from_me: mine(r), text: v.dataset.dmcoachVoice || "[Voice note]", y: r.top });
+      rows.push({ from_me: mine(r), text: v.dataset.dmcoachVoice || "[Voice note]", y: r.top, node: v });
     }
     // shared reels / posts / stories, and link-preview cards (the link itself is in the text bubble)
     for (const a of sc.querySelectorAll("a[href]")) {
@@ -250,7 +267,7 @@
         const t = e.childElementCount ? "" : (e.textContent || "").trim();
         if (/^[a-z0-9._]{2,30}$/i.test(t) && /[a-z]/i.test(t)) { who = t; break; }
       }
-      rows.push({ from_me: mine(r), text: `[Shared ${SHARE_KIND[m[1].toLowerCase()]}${who ? " from @" + who : ""}]`, y: r.top });
+      rows.push({ from_me: mine(r), text: `[Shared ${SHARE_KIND[m[1].toLowerCase()]}${who ? " from @" + who : ""}]`, y: r.top, node: a });
     }
     // videos, then photos / GIFs / stickers (avatars are small, so the size check skips them)
     const vids = [];
@@ -259,7 +276,7 @@
       const r = v.getBoundingClientRect();
       if (r.width < 80 || r.height < 80) continue;
       vids.push(r);
-      rows.push({ from_me: mine(r), text: "[Video]", y: r.top });
+      rows.push({ from_me: mine(r), text: "[Video]", y: r.top, node: v });
     }
     for (const img of sc.querySelectorAll("img")) {
       if (inOwned(img)) continue;
@@ -269,7 +286,7 @@
       if (/profile picture/i.test(alt)) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (vids.some((v) => cx >= v.left && cx <= v.right && cy >= v.top && cy <= v.bottom)) continue;   // video poster
-      rows.push({ from_me: mine(r), text: /sticker/i.test(alt) ? "[Sticker]" : /\bgif\b|giphy/i.test(alt) ? "[GIF]" : "[Photo]", y: r.top });
+      rows.push({ from_me: mine(r), text: /sticker/i.test(alt) ? "[Sticker]" : /\bgif\b|giphy/i.test(alt) ? "[GIF]" : "[Photo]", y: r.top, node: img });
     }
 
     for (const n of sc.querySelectorAll('div[dir="auto"], span[dir="auto"], div[role="separator"], span, div')) {
@@ -291,7 +308,7 @@
       const r = n.getBoundingClientRect();
       if (!shown(r)) continue;
       const ts = parseSep(text);
-      if (ts) { rows.push({ sep: ts, text, y: r.top }); continue; }
+      if (ts) { rows.push({ sep: ts, text, y: r.top, node: n }); continue; }
       if (text.length < 80 && STORY_LABEL.test(text)) { rows.push({ label: "story", text, y: r.top }); continue; }
       if (REPLY_LABEL.test(text)) { rows.push({ label: "reply", text, y: r.top, node: n }); continue; }
       if (!isBubble || isJunk(text)) continue;
@@ -337,7 +354,7 @@
         break;
       }
     }
-    return foldLabels(list).map(({ y, label, node, ...rest }) => rest);
+    return foldLabels(list).map(({ y, label, ...rest }) => rest);
   }
 
   // "You replied to Sam" + quoted message + your reply  →  one message: [Replying to: "…"] reply
@@ -448,15 +465,20 @@
     }
     if (!complete && firstSep) return out;
     const base = firstSep ? firstSep.sep : Date.now();
+    const occurrences = new Map();
     const lead = pre.map((x, i) => {
       const ts = base - (pre.length - i) * 1000;
-      return { from_me: x.from_me, text: x.text, ts, id: `pre${base}:${i}:${x.from_me ? 1 : 0}:${hash(x.text)}` };
+      const messageKey = `${x.from_me ? 1 : 0}:${hash(x.text)}`;
+      const occurrence = (occurrences.get(messageKey) || 0) + 1;
+      occurrences.set(messageKey, occurrence);
+      const id = firstSep || !complete ? `pre${base}:${i}:${messageKey}` : `undated:${messageKey}:${occurrence}`;
+      return { from_me: x.from_me, text: x.text, ts, id };
     });
     return lead.concat(out);
   }
 
   // Exposed for debugging/tests (harmless in normal use).
-  window.__dmcoach = { findScroller, otherParty, readVisible, captureAll, finalize, parseSep, expandVoiceNotes, voiceButtons, reachedSaved, foldLabels, mergeOlder };
+  window.__dmcoach = { findScroller, otherParty, readVisible, captureAll, finalize, parseSep, expandVoiceNotes, voiceButtons, reachedSaved, savedTailEnd, foldLabels, mergeOlder };
 
   let running = false, stopRequested = false, wantReplies = false;
   const threadId = () => (location.pathname.match(/^\/direct\/t\/([^/]+)/) || [])[1] || "";
@@ -557,7 +579,7 @@
       if (!key) throw new Error("Paste your extension key first: click the TextWise icon → Settings.");
       const thread = threadId();
       const saved = thread ? (await chrome.storage.local.get("saved:" + thread))["saved:" + thread] : null;
-      const tail = full || saved?.captureVersion !== 2 ? null : saved.tail;
+      const tail = full ? null : saved?.tail;
       setStatus(tail ? "Reading new messages…" : "Reading messages… 0 so far");
       const { sc, messages, complete, covered, caughtUp } = await captureAll(
         (p, _i, c) => setStatus(p === "voice"
@@ -568,7 +590,18 @@
       let name = who.name;
       if (!name) name = (prompt("TextWise couldn't read this person's name. Type it:", who.username || "") || "").trim();
       if (!name) throw new Error("Cancelled: no name given.");
-      const msgs = finalize(messages, complete);
+      const end = savedTailEnd(messages, tail);
+      const firstNew = end >= 0 ? messages.slice(end + 1).find((row) => !row.sep) : null;
+      if (end >= 0 && !firstNew) {
+        running = false; updateBar();
+        setStatus(`"${name}" is up to date: no new messages.`);
+        if (wantReplies && saved?.cid) fetchReplies(saved.cid);
+        wantReplies = false;
+        return;
+      }
+      const finalized = finalize(messages, complete);
+      const newCount = end < 0 ? finalized.length : messages.slice(end + 1).filter(row => !row.sep).length;
+      const msgs = newCount ? finalized.slice(-newCount) : [];
       // the newest messages, remembered after saving so the next capture can stop when it reaches them
       const newest = covered ? messages.filter((m) => !m.sep).slice(-6).map(sig) : null;
       running = false; updateBar();

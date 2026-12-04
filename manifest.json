@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TextWise Logger",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Logs the Instagram DM conversation you're viewing into your TextWise account.",
   "permissions": [
     "activeTab",
